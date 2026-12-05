@@ -1,0 +1,899 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  ACCOUNTANT
+  CASHIER
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  COGS
+  EXPENSE
+  OTHER_INCOME
+  OTHER_EXPENSE
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
+enum JournalType {
+  GENERAL
+  SALES
+  PURCHASE
+  CASH_RECEIPT
+  CASH_DISBURSEMENT
+  ADJUSTMENT
+  CLOSING
+  REVERSAL
+}
+
+enum JournalStatus {
+  DRAFT
+  POSTED
+  REVERSED
+}
+
+enum ProductType {
+  FOOD
+  BEVERAGE
+  ADDON
+}
+
+enum RecordStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum UnitCategory {
+  WEIGHT
+  VOLUME
+  COUNT
+  PACKAGE
+}
+
+enum BatchStatus {
+  AVAILABLE
+  DEPLETED
+  EXPIRED
+  WRITTEN_OFF
+}
+
+enum MovementType {
+  OPENING
+  PURCHASE_IN
+  SALE_OUT
+  RETURN_IN
+  PURCHASE_RETURN_OUT
+  OPNAME_ADJUSTMENT
+  MANUAL_ADJUSTMENT
+  WASTE_EXPIRED
+  REVERSAL
+}
+
+enum PaymentMethod {
+  CASH
+  TRANSFER
+  QRIS
+  CREDIT
+}
+
+enum PaymentStatus {
+  PAID
+  PARTIAL
+  UNPAID
+  VOID
+  REFUNDED
+}
+
+enum TransactionStatus {
+  DRAFT
+  COMPLETED
+  POSTED
+  VOID
+  RETURNED
+}
+
+enum OrderType {
+  DINE_IN
+  TAKE_AWAY
+  DELIVERY
+}
+
+enum SalesChannel {
+  DINE_IN
+  TAKE_AWAY
+  DIRECT
+  GOFOOD
+  GRABFOOD
+  SHOPEEFOOD
+  OTHER
+}
+
+enum ExpenseCategory {
+  RAW_MATERIAL
+  SALARY
+  ELECTRICITY
+  WATER
+  INTERNET
+  RENT
+  TRANSPORT
+  PACKAGING
+  PLATFORM_FEE
+  MAINTENANCE
+  ADMIN
+  OTHER
+}
+
+enum CashAccountType {
+  CASH
+  BANK
+  EWALLET
+}
+
+enum PaymentRecordType {
+  SALE_RECEIPT
+  PURCHASE_PAYMENT
+  RECEIVABLE_COLLECTION
+  PAYABLE_SETTLEMENT
+  REFUND_OUT
+  REFUND_IN
+  MANUAL_IN
+  MANUAL_OUT
+}
+
+enum DepreciationMethod {
+  STRAIGHT_LINE
+}
+
+enum AssetStatus {
+  ACTIVE
+  FULLY_DEPRECIATED
+  DISPOSED
+}
+
+// 1. users
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  username     String    @unique
+  name         String
+  phone        String?
+  passwordHash String    @map("password_hash")
+  role         UserRole  @default(OWNER)
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  journals           Journal[]
+  sales              Sale[]
+  purchases          Purchase[]
+  expenses           Expense[]
+  payments           Payment[]
+  inventoryMovements InventoryMovement[]
+  auditLogs          AuditLog[]
+
+  @@map("users")
+}
+
+// 2. business_profiles
+model BusinessProfile {
+  id           String   @id @default(cuid())
+  name         String
+  tagline      String?
+  businessType String   @default("Rumah Makan & Kafe") @map("business_type")
+  ownerName    String   @map("owner_name")
+  logoUrl      String?  @map("logo_url")
+  address      String?
+  city         String?
+  province     String?
+  phone        String?
+  email        String?
+  npwp         String?
+  currency     String   @default("IDR")
+  timezone     String   @default("Asia/Makassar")
+  receiptHeader String? @map("receipt_header")
+  receiptFooter String? @default("Terima kasih atas kunjungan Anda!") @map("receipt_footer")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("business_profiles")
+}
+
+// 3. accounts (Chart of Accounts)
+model Account {
+  id             String        @id @default(cuid())
+  code           String        @unique
+  name           String
+  type           AccountType
+  normalBalance  NormalBalance @map("normal_balance")
+  parentId       String?       @map("parent_id")
+  isContra       Boolean       @default(false) @map("is_contra")
+  isSystem       Boolean       @default(false) @map("is_system")
+  isActive       Boolean       @default(true) @map("is_active")
+  description    String?
+  openingBalance Decimal       @default(0) @map("opening_balance") @db.Decimal(18, 2)
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  parent            Account?       @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children          Account[]      @relation("AccountHierarchy")
+  journalEntries    JournalEntry[]
+  cashAccount       CashAccount?
+  expenses          Expense[]
+  fixedAssetsGl     FixedAsset[]   @relation("AssetGlAccount")
+  fixedAssetsAccum  FixedAsset[]   @relation("AssetAccumAccount")
+  fixedAssetsDepExp FixedAsset[]   @relation("AssetDepExpAccount")
+
+  @@index([type])
+  @@index([code])
+  @@map("accounts")
+}
+
+// 4. journals
+model Journal {
+  id                  String        @id @default(cuid())
+  journalNumber       String        @unique @map("journal_number")
+  journalType         JournalType   @default(GENERAL) @map("journal_type")
+  transactionDate     DateTime      @map("transaction_date")
+  description         String
+  referenceType       String?       @map("reference_type")
+  referenceId         String?       @map("reference_id")
+  referenceCode       String?       @map("reference_code")
+  status              JournalStatus @default(POSTED)
+  totalDebit          Decimal       @default(0) @map("total_debit") @db.Decimal(18, 2)
+  totalCredit         Decimal       @default(0) @map("total_credit") @db.Decimal(18, 2)
+  reversalOfJournalId String?       @unique @map("reversal_of_journal_id")
+  notes               String?
+  createdById         String?       @map("created_by_id")
+  postedAt            DateTime?     @map("posted_at")
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
+
+  createdBy         User?                @relation(fields: [createdById], references: [id])
+  reversalOf        Journal?             @relation("JournalReversal", fields: [reversalOfJournalId], references: [id])
+  reversedBy        Journal?             @relation("JournalReversal")
+  entries           JournalEntry[]
+  salesRevenue      Sale[]               @relation("SaleRevenueJournal")
+  salesCogs         Sale[]               @relation("SaleCogsJournal")
+  purchases         Purchase[]
+  expenses          Expense[]
+  payments          Payment[]
+  cashTransfers     CashTransfer[]
+  depreciations     DepreciationRecord[]
+
+  @@index([transactionDate])
+  @@index([journalType])
+  @@index([status])
+  @@index([referenceType, referenceId])
+  @@map("journals")
+}
+
+// 5. journal_entries
+model JournalEntry {
+  id          String   @id @default(cuid())
+  journalId   String   @map("journal_id")
+  accountId   String   @map("account_id")
+  description String?
+  debit       Decimal  @default(0) @db.Decimal(18, 2)
+  credit      Decimal  @default(0) @db.Decimal(18, 2)
+  lineOrder   Int      @default(0) @map("line_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  journal Journal @relation(fields: [journalId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id])
+
+  @@index([journalId])
+  @@index([accountId])
+  @@map("journal_entries")
+}
+
+// 7. product_categories
+model ProductCategory {
+  id          String      @id @default(cuid())
+  code        String      @unique
+  name        String
+  type        ProductType @default(FOOD)
+  description String?
+  sortOrder   Int         @default(0) @map("sort_order")
+  isActive    Boolean     @default(true) @map("is_active")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  products Product[]
+
+  @@map("product_categories")
+}
+
+// 11. units
+model Unit {
+  id        String       @id @default(cuid())
+  code      String       @unique
+  name      String
+  category  UnitCategory @default(WEIGHT)
+  isBase    Boolean      @default(false) @map("is_base")
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+
+  products           Product[]
+  ingredients        Ingredient[]
+  recipeItems        RecipeItem[]
+  purchaseItems      PurchaseItem[]
+  inventoryMovements InventoryMovement[]
+  conversionsFrom    UnitConversion[]    @relation("FromUnit")
+  conversionsTo      UnitConversion[]    @relation("ToUnit")
+
+  @@map("units")
+}
+
+// 12. unit_conversions
+model UnitConversion {
+  id           String   @id @default(cuid())
+  fromUnitId   String   @map("from_unit_id")
+  toUnitId     String   @map("to_unit_id")
+  factor       Decimal  @db.Decimal(18, 6)
+  ingredientId String?  @map("ingredient_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  fromUnit   Unit        @relation("FromUnit", fields: [fromUnitId], references: [id])
+  toUnit     Unit        @relation("ToUnit", fields: [toUnitId], references: [id])
+  ingredient Ingredient? @relation(fields: [ingredientId], references: [id])
+
+  @@unique([fromUnitId, toUnitId, ingredientId])
+  @@map("unit_conversions")
+}
+
+// 6. products
+model Product {
+  id           String       @id @default(cuid())
+  sku          String       @unique
+  name         String
+  categoryId   String       @map("category_id")
+  unitId       String       @map("unit_id")
+  productType  ProductType  @default(FOOD) @map("product_type")
+  sellingPrice Decimal      @default(0) @map("selling_price") @db.Decimal(18, 2)
+  estimatedHpp Decimal      @default(0) @map("estimated_hpp") @db.Decimal(18, 2)
+  profitMargin Decimal      @default(0) @map("profit_margin") @db.Decimal(8, 2)
+  imageUrl     String?      @map("image_url")
+  description  String?
+  status       RecordStatus @default(ACTIVE)
+  isAvailable  Boolean      @default(true) @map("is_available")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  category  ProductCategory @relation(fields: [categoryId], references: [id])
+  unit      Unit            @relation(fields: [unitId], references: [id])
+  recipe    Recipe?
+  saleItems SaleItem[]
+
+  @@index([categoryId])
+  @@index([status])
+  @@map("products")
+}
+
+// 10. ingredients
+model Ingredient {
+  id                   String   @id @default(cuid())
+  code                 String   @unique
+  name                 String
+  category             String   @default("Bahan Utama")
+  baseUnitId           String   @map("base_unit_id")
+  currentStock         Decimal  @default(0) @map("current_stock") @db.Decimal(18, 4)
+  minimumStock         Decimal  @default(0) @map("minimum_stock") @db.Decimal(18, 4)
+  averageCost          Decimal  @default(0) @map("average_cost") @db.Decimal(18, 4)
+  lastPurchaseCost     Decimal  @default(0) @map("last_purchase_cost") @db.Decimal(18, 4)
+  isPerishable         Boolean  @default(true) @map("is_perishable")
+  defaultShelfLifeDays Int?     @map("default_shelf_life_days")
+  isActive             Boolean  @default(true) @map("is_active")
+  notes                String?
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  baseUnit           Unit                @relation(fields: [baseUnitId], references: [id])
+  recipeItems        RecipeItem[]        @relation("PrimaryIngredient")
+  substituteForItems RecipeItem[]        @relation("SubstituteIngredient")
+  batches            InventoryBatch[]
+  movements          InventoryMovement[]
+  purchaseItems      PurchaseItem[]
+  unitConversions    UnitConversion[]
+
+  @@index([name])
+  @@index([isActive])
+  @@map("ingredients")
+}
+
+// 8. recipes
+model Recipe {
+  id            String   @id @default(cuid())
+  productId     String   @unique @map("product_id")
+  name          String
+  portionYield  Decimal  @default(1) @map("portion_yield") @db.Decimal(18, 4)
+  packagingCost Decimal  @default(0) @map("packaging_cost") @db.Decimal(18, 2)
+  overheadCost  Decimal  @default(0) @map("overhead_cost") @db.Decimal(18, 2)
+  materialCost  Decimal  @default(0) @map("material_cost") @db.Decimal(18, 2)
+  totalCost     Decimal  @default(0) @map("total_cost") @db.Decimal(18, 2)
+  hppPerPortion Decimal  @default(0) @map("hpp_per_portion") @db.Decimal(18, 2)
+  notes         String?
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  product Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  items   RecipeItem[]
+
+  @@map("recipes")
+}
+
+// 9. recipe_items
+model RecipeItem {
+  id                     String   @id @default(cuid())
+  recipeId               String   @map("recipe_id")
+  ingredientId           String   @map("ingredient_id")
+  substituteIngredientId String?  @map("substitute_ingredient_id")
+  useSubstitute          Boolean  @default(false) @map("use_substitute")
+  quantity               Decimal  @db.Decimal(18, 4)
+  unitId                 String   @map("unit_id")
+  wastePercent           Decimal  @default(0) @map("waste_percent") @db.Decimal(5, 2)
+  notes                  String?
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  recipe               Recipe      @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredient           Ingredient  @relation("PrimaryIngredient", fields: [ingredientId], references: [id])
+  substituteIngredient Ingredient? @relation("SubstituteIngredient", fields: [substituteIngredientId], references: [id])
+  unit                 Unit        @relation(fields: [unitId], references: [id])
+
+  @@index([recipeId])
+  @@index([ingredientId])
+  @@map("recipe_items")
+}
+
+// 14. inventory_batches
+model InventoryBatch {
+  id             String      @id @default(cuid())
+  ingredientId   String      @map("ingredient_id")
+  batchNumber    String      @map("batch_number")
+  purchaseItemId String?     @unique @map("purchase_item_id")
+  receivedDate   DateTime    @map("received_date")
+  expiryDate     DateTime?   @map("expiry_date")
+  initialQty     Decimal     @map("initial_qty") @db.Decimal(18, 4)
+  remainingQty   Decimal     @map("remaining_qty") @db.Decimal(18, 4)
+  unitCost       Decimal     @map("unit_cost") @db.Decimal(18, 4)
+  status         BatchStatus @default(AVAILABLE)
+  notes          String?
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  ingredient   Ingredient          @relation(fields: [ingredientId], references: [id])
+  purchaseItem PurchaseItem?       @relation(fields: [purchaseItemId], references: [id])
+  movements    InventoryMovement[]
+
+  @@index([ingredientId, status, receivedDate])
+  @@index([expiryDate])
+  @@map("inventory_batches")
+}
+
+// 13. inventory_movements
+model InventoryMovement {
+  id             String       @id @default(cuid())
+  movementNumber String       @unique @map("movement_number")
+  ingredientId   String       @map("ingredient_id")
+  batchId        String?      @map("batch_id")
+  movementType   MovementType @map("movement_type")
+  movementDate   DateTime     @default(now()) @map("movement_date")
+  quantity       Decimal      @db.Decimal(18, 4)
+  unitId         String       @map("unit_id")
+  baseQuantity   Decimal      @map("base_quantity") @db.Decimal(18, 4)
+  unitCost       Decimal      @map("unit_cost") @db.Decimal(18, 4)
+  totalCost      Decimal      @map("total_cost") @db.Decimal(18, 2)
+  balanceAfter   Decimal      @map("balance_after") @db.Decimal(18, 4)
+  avgCostAfter   Decimal      @map("avg_cost_after") @db.Decimal(18, 4)
+  referenceType  String?      @map("reference_type")
+  referenceId    String?      @map("reference_id")
+  referenceCode  String?      @map("reference_code")
+  reason         String?
+  createdById    String?      @map("created_by_id")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  ingredient Ingredient      @relation(fields: [ingredientId], references: [id])
+  batch      InventoryBatch? @relation(fields: [batchId], references: [id])
+  unit       Unit            @relation(fields: [unitId], references: [id])
+  createdBy  User?           @relation(fields: [createdById], references: [id])
+
+  @@index([ingredientId, movementDate])
+  @@index([referenceType, referenceId])
+  @@map("inventory_movements")
+}
+
+// 15. suppliers
+model Supplier {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  name            String
+  contactPerson   String?  @map("contact_person")
+  phone           String?
+  email           String?
+  address         String?
+  paymentTermDays Int      @default(0) @map("payment_term_days")
+  notes           String?
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  purchases Purchase[]
+
+  @@map("suppliers")
+}
+
+// 22. cash_accounts
+model CashAccount {
+  id             String          @id @default(cuid())
+  code           String          @unique
+  name           String
+  accountType    CashAccountType @default(CASH) @map("account_type")
+  bankName       String?         @map("bank_name")
+  accountNumber  String?         @map("account_number")
+  accountHolder  String?         @map("account_holder")
+  glAccountId    String          @unique @map("gl_account_id")
+  openingBalance Decimal         @default(0) @map("opening_balance") @db.Decimal(18, 2)
+  currentBalance Decimal         @default(0) @map("current_balance") @db.Decimal(18, 2)
+  isDefault      Boolean         @default(false) @map("is_default")
+  isActive       Boolean         @default(true) @map("is_active")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  glAccount       Account              @relation(fields: [glAccountId], references: [id])
+  purchases       Purchase[]
+  sales           Sale[]
+  payments        Payment[]
+  expenses        Expense[]
+  transfersOut    CashTransfer[]       @relation("TransferFrom")
+  transfersIn     CashTransfer[]       @relation("TransferTo")
+  reconciliations BankReconciliation[]
+  fixedAssets     FixedAsset[]
+
+  @@map("cash_accounts")
+}
+
+// 27. cash_transfers (Supporting Cash & Bank Management)
+model CashTransfer {
+  id              String   @id @default(cuid())
+  transferNumber  String   @unique @map("transfer_number")
+  transferDate    DateTime @map("transfer_date")
+  fromAccountId   String   @map("from_account_id")
+  toAccountId     String   @map("to_account_id")
+  amount          Decimal  @db.Decimal(18, 2)
+  adminFee        Decimal  @default(0) @map("admin_fee") @db.Decimal(18, 2)
+  description     String
+  journalId       String?  @map("journal_id")
+  status          String   @default("POSTED")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  fromAccount CashAccount @relation("TransferFrom", fields: [fromAccountId], references: [id])
+  toAccount   CashAccount @relation("TransferTo", fields: [toAccountId], references: [id])
+  journal     Journal?    @relation(fields: [journalId], references: [id])
+
+  @@map("cash_transfers")
+}
+
+// 28. bank_reconciliations (Supporting Bank Reconciliation)
+model BankReconciliation {
+  id               String   @id @default(cuid())
+  cashAccountId    String   @map("cash_account_id")
+  statementDate    DateTime @map("statement_date")
+  systemBalance    Decimal  @map("system_balance") @db.Decimal(18, 2)
+  statementBalance Decimal  @map("statement_balance") @db.Decimal(18, 2)
+  difference       Decimal  @db.Decimal(18, 2)
+  status           String   @default("RECONCILED")
+  notes            String?
+  reconciledAt     DateTime @default(now()) @map("reconciled_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  cashAccount CashAccount @relation(fields: [cashAccountId], references: [id])
+
+  @@map("bank_reconciliations")
+}
+
+// 16. purchases
+model Purchase {
+  id                 String            @id @default(cuid())
+  invoiceNumber      String            @unique @map("invoice_number")
+  supplierInvoiceRef String?           @map("supplier_invoice_ref")
+  supplierId         String            @map("supplier_id")
+  purchaseDate       DateTime          @map("purchase_date")
+  dueDate            DateTime?         @map("due_date")
+  subtotal           Decimal           @default(0) @db.Decimal(18, 2)
+  discountAmount     Decimal           @default(0) @map("discount_amount") @db.Decimal(18, 2)
+  additionalCost     Decimal           @default(0) @map("additional_cost") @db.Decimal(18, 2)
+  taxAmount          Decimal           @default(0) @map("tax_amount") @db.Decimal(18, 2)
+  totalAmount        Decimal           @default(0) @map("total_amount") @db.Decimal(18, 2)
+  paidAmount         Decimal           @default(0) @map("paid_amount") @db.Decimal(18, 2)
+  balanceDue         Decimal           @default(0) @map("balance_due") @db.Decimal(18, 2)
+  paymentMethod      PaymentMethod     @default(CASH) @map("payment_method")
+  paymentStatus      PaymentStatus     @default(PAID) @map("payment_status")
+  cashAccountId      String?           @map("cash_account_id")
+  status             TransactionStatus @default(POSTED)
+  journalId          String?           @map("journal_id")
+  notes              String?
+  voidReason         String?           @map("void_reason")
+  voidedAt           DateTime?         @map("voided_at")
+  createdById        String?           @map("created_by_id")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+
+  supplier    Supplier       @relation(fields: [supplierId], references: [id])
+  cashAccount CashAccount?   @relation(fields: [cashAccountId], references: [id])
+  journal     Journal?       @relation(fields: [journalId], references: [id])
+  createdBy   User?          @relation(fields: [createdById], references: [id])
+  items       PurchaseItem[]
+  payments    Payment[]
+
+  @@index([purchaseDate])
+  @@index([supplierId])
+  @@index([paymentStatus])
+  @@map("purchases")
+}
+
+// 17. purchase_items
+model PurchaseItem {
+  id             String    @id @default(cuid())
+  purchaseId     String    @map("purchase_id")
+  ingredientId   String    @map("ingredient_id")
+  quantity       Decimal   @db.Decimal(18, 4)
+  unitId         String    @map("unit_id")
+  baseQuantity   Decimal   @map("base_quantity") @db.Decimal(18, 4)
+  unitPrice      Decimal   @map("unit_price") @db.Decimal(18, 4)
+  discountAmount Decimal   @default(0) @map("discount_amount") @db.Decimal(18, 2)
+  landedUnitCost Decimal   @default(0) @map("landed_unit_cost") @db.Decimal(18, 4)
+  subtotal       Decimal   @db.Decimal(18, 2)
+  batchNumber    String?   @map("batch_number")
+  expiryDate     DateTime? @map("expiry_date")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  purchase   Purchase        @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  ingredient Ingredient      @relation(fields: [ingredientId], references: [id])
+  unit       Unit            @relation(fields: [unitId], references: [id])
+  batch      InventoryBatch?
+
+  @@index([purchaseId])
+  @@index([ingredientId])
+  @@map("purchase_items")
+}
+
+// 18. sales
+model Sale {
+  id             String            @id @default(cuid())
+  saleNumber     String            @unique @map("sale_number")
+  saleDate       DateTime          @default(now()) @map("sale_date")
+  dueDate        DateTime?         @map("due_date")
+  customerName   String?           @default("Pelanggan Umum") @map("customer_name")
+  customerPhone  String?           @map("customer_phone")
+  orderType      OrderType         @default(DINE_IN) @map("order_type")
+  channel        SalesChannel      @default(DINE_IN)
+  subtotal       Decimal           @default(0) @db.Decimal(18, 2)
+  discountAmount Decimal           @default(0) @map("discount_amount") @db.Decimal(18, 2)
+  netSales       Decimal           @default(0) @map("net_sales") @db.Decimal(18, 2)
+  taxRate        Decimal           @default(0) @map("tax_rate") @db.Decimal(5, 2)
+  taxAmount      Decimal           @default(0) @map("tax_amount") @db.Decimal(18, 2)
+  totalAmount    Decimal           @default(0) @map("total_amount") @db.Decimal(18, 2)
+  totalCogs      Decimal           @default(0) @map("total_cogs") @db.Decimal(18, 2)
+  grossProfit    Decimal           @default(0) @map("gross_profit") @db.Decimal(18, 2)
+  paidAmount     Decimal           @default(0) @map("paid_amount") @db.Decimal(18, 2)
+  changeAmount   Decimal           @default(0) @map("change_amount") @db.Decimal(18, 2)
+  balanceDue     Decimal           @default(0) @map("balance_due") @db.Decimal(18, 2)
+  paymentMethod  PaymentMethod     @default(CASH) @map("payment_method")
+  paymentStatus  PaymentStatus     @default(PAID) @map("payment_status")
+  cashAccountId  String?           @map("cash_account_id")
+  status         TransactionStatus @default(COMPLETED)
+  journalId      String?           @map("journal_id")
+  cogsJournalId  String?           @map("cogs_journal_id")
+  notes          String?
+  voidReason     String?           @map("void_reason")
+  voidedAt       DateTime?         @map("voided_at")
+  isPos          Boolean           @default(true) @map("is_pos")
+  createdById    String?           @map("created_by_id")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  cashAccount CashAccount? @relation(fields: [cashAccountId], references: [id])
+  journal     Journal?     @relation("SaleRevenueJournal", fields: [journalId], references: [id])
+  cogsJournal Journal?     @relation("SaleCogsJournal", fields: [cogsJournalId], references: [id])
+  createdBy   User?        @relation(fields: [createdById], references: [id])
+  items       SaleItem[]
+  payments    Payment[]
+
+  @@index([saleDate])
+  @@index([channel])
+  @@index([paymentStatus])
+  @@index([status])
+  @@map("sales")
+}
+
+// 19. sale_items
+model SaleItem {
+  id             String   @id @default(cuid())
+  saleId         String   @map("sale_id")
+  productId      String   @map("product_id")
+  productName    String   @map("product_name")
+  quantity       Decimal  @db.Decimal(18, 4)
+  unitPrice      Decimal  @map("unit_price") @db.Decimal(18, 2)
+  discountAmount Decimal  @default(0) @map("discount_amount") @db.Decimal(18, 2)
+  subtotal       Decimal  @db.Decimal(18, 2)
+  unitCogs       Decimal  @default(0) @map("unit_cogs") @db.Decimal(18, 2)
+  materialCogs   Decimal  @default(0) @map("material_cogs") @db.Decimal(18, 2)
+  allocatedCogs  Decimal  @default(0) @map("allocated_cogs") @db.Decimal(18, 2)
+  totalCogs      Decimal  @default(0) @map("total_cogs") @db.Decimal(18, 2)
+  notes          String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([saleId])
+  @@index([productId])
+  @@map("sale_items")
+}
+
+// 20. payments
+model Payment {
+  id              String            @id @default(cuid())
+  paymentNumber   String            @unique @map("payment_number")
+  paymentDate     DateTime          @default(now()) @map("payment_date")
+  paymentType     PaymentRecordType @map("payment_type")
+  method          PaymentMethod     @default(CASH)
+  amount          Decimal           @db.Decimal(18, 2)
+  cashAccountId   String            @map("cash_account_id")
+  saleId          String?           @map("sale_id")
+  purchaseId      String?           @map("purchase_id")
+  referenceNumber String?           @map("reference_number")
+  status          TransactionStatus @default(POSTED)
+  journalId       String?           @map("journal_id")
+  notes           String?
+  createdById     String?           @map("created_by_id")
+  createdAt       DateTime          @default(now()) @map("created_at")
+
+  cashAccount CashAccount @relation(fields: [cashAccountId], references: [id])
+  sale        Sale?       @relation(fields: [saleId], references: [id])
+  purchase    Purchase?   @relation(fields: [purchaseId], references: [id])
+  journal     Journal?    @relation(fields: [journalId], references: [id])
+  createdBy   User?       @relation(fields: [createdById], references: [id])
+
+  @@index([paymentDate])
+  @@index([cashAccountId])
+  @@map("payments")
+}
+
+// 21. expenses
+model Expense {
+  id            String            @id @default(cuid())
+  expenseNumber String            @unique @map("expense_number")
+  expenseDate   DateTime          @map("expense_date")
+  dueDate       DateTime?         @map("due_date")
+  category      ExpenseCategory
+  accountId     String            @map("account_id")
+  description   String
+  vendorName    String?           @map("vendor_name")
+  amount        Decimal           @db.Decimal(18, 2)
+  paymentMethod PaymentMethod     @default(CASH) @map("payment_method")
+  paymentStatus PaymentStatus     @default(PAID) @map("payment_status")
+  cashAccountId String?           @map("cash_account_id")
+  receiptRef    String?           @map("receipt_ref")
+  attachmentUrl String?           @map("attachment_url")
+  status        TransactionStatus @default(POSTED)
+  journalId     String?           @map("journal_id")
+  notes         String?
+  voidReason    String?           @map("void_reason")
+  voidedAt      DateTime?         @map("voided_at")
+  createdById   String?           @map("created_by_id")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  account     Account      @relation(fields: [accountId], references: [id])
+  cashAccount CashAccount? @relation(fields: [cashAccountId], references: [id])
+  journal     Journal?     @relation(fields: [journalId], references: [id])
+  createdBy   User?        @relation(fields: [createdById], references: [id])
+
+  @@index([expenseDate])
+  @@index([category])
+  @@map("expenses")
+}
+
+// 23. fixed_assets
+model FixedAsset {
+  id                      String             @id @default(cuid())
+  assetCode               String             @unique @map("asset_code")
+  name                    String
+  category                String             @default("Peralatan Dapur")
+  purchaseDate            DateTime           @map("purchase_date")
+  acquisitionCost         Decimal            @map("acquisition_cost") @db.Decimal(18, 2)
+  usefulLifeMonths        Int                @map("useful_life_months")
+  salvageValue            Decimal            @default(0) @map("salvage_value") @db.Decimal(18, 2)
+  depreciationMethod      DepreciationMethod @default(STRAIGHT_LINE) @map("depreciation_method")
+  accumulatedDepreciation Decimal            @default(0) @map("accumulated_depreciation") @db.Decimal(18, 2)
+  bookValue               Decimal            @map("book_value") @db.Decimal(18, 2)
+  assetAccountId          String             @map("asset_account_id")
+  accumDepAccountId       String             @map("accum_dep_account_id")
+  depExpenseAccountId     String             @map("dep_expense_account_id")
+  cashAccountId           String?            @map("cash_account_id")
+  acquisitionJournalId    String?            @map("acquisition_journal_id")
+  status                  AssetStatus        @default(ACTIVE)
+  notes                   String?
+  createdAt               DateTime           @default(now()) @map("created_at")
+  updatedAt               DateTime           @updatedAt @map("updated_at")
+
+  assetAccount        Account              @relation("AssetGlAccount", fields: [assetAccountId], references: [id])
+  accumDepAccount     Account              @relation("AssetAccumAccount", fields: [accumDepAccountId], references: [id])
+  depExpenseAccount   Account              @relation("AssetDepExpAccount", fields: [depExpenseAccountId], references: [id])
+  cashAccount         CashAccount?         @relation(fields: [cashAccountId], references: [id])
+  depreciationRecords DepreciationRecord[]
+
+  @@map("fixed_assets")
+}
+
+// 24. depreciation_records
+model DepreciationRecord {
+  id                String   @id @default(cuid())
+  fixedAssetId      String   @map("fixed_asset_id")
+  periodMonth       String   @map("period_month") // YYYY-MM
+  depreciationDate  DateTime @map("depreciation_date")
+  amount            Decimal  @db.Decimal(18, 2)
+  accumulatedAfter  Decimal  @map("accumulated_after") @db.Decimal(18, 2)
+  bookValueAfter    Decimal  @map("book_value_after") @db.Decimal(18, 2)
+  journalId         String?  @map("journal_id")
+  notes             String?
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  fixedAsset FixedAsset @relation(fields: [fixedAssetId], references: [id], onDelete: Cascade)
+  journal    Journal?   @relation(fields: [journalId], references: [id])
+
+  @@unique([fixedAssetId, periodMonth])
+  @@map("depreciation_records")
+}
+
+// 25. settings
+model Setting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String
+  group       String   @default("GENERAL")
+  description String?
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
+
+// 26. audit_logs
+model AuditLog {
+  id          String   @id @default(cuid())
+  userId      String?  @map("user_id")
+  action      String
+  module      String
+  entityType  String   @map("entity_type")
+  entityId    String?  @map("entity_id")
+  description String
+  oldValues   Json?    @map("old_values")
+  newValues   Json?    @map("new_values")
+  ipAddress   String?  @map("ip_address")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([module, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}

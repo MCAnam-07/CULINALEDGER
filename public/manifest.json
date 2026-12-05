@@ -1,0 +1,55 @@
+{
+  "name": "CulinaLedger - Sistem Akuntansi & Kasir UMKM Kuliner",
+  "short_name": "CulinaLedger",
+  "description": "Aplikasi terintegrasi Kasir POS, Resep & HPP, Persediaan Bahan Baku, Pembelian, dan Laporan Keuangan SAK EMKM untuk UMKM Kuliner.",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0F2942",
+  "theme_color": "#0F2942",
+  "lang": "id-ID",
+  "categories": ["business", "finance", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Buka Kasir (POS)",
+      "short_name": "Kasir POS",
+      "description": "Catat penjualan makanan dan minuman dengan cepat",
+      "url": "/pos",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Laporan Keuangan",
+      "short_name": "Laporan",
+      "description": "Lihat Laba Rugi, Neraca, dan Arus Kas",
+      "url": "/reports",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}
