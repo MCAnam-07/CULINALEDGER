@@ -1,10 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 
-const PUBLIC_PATHS = ["/login", "/api/auth/login", "/manifest.json", "/sw.js"];
+const PUBLIC_PATHS = [
+  "/login",
+  "/api/auth/login",
+  "/api/auth/logout",
+  "/api/auth/setup",
+  "/api/health",
+  "/manifest.json",
+  "/sw.js",
+];
 
 export async function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, searchParams } = request.nextUrl;
 
   if (
     PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ||
@@ -14,8 +22,8 @@ export async function proxy(request: NextRequest) {
     pathname.endsWith(".ico") ||
     pathname.endsWith(".svg")
   ) {
-    // Jika sudah login lalu membuka /login, arahkan ke /dashboard
-    if (pathname === "/login") {
+    // Jika sudah login lalu membuka /login (tanpa parameter error/reason), arahkan ke /dashboard
+    if (pathname === "/login" && !searchParams.has("error") && !searchParams.has("reason")) {
       const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
       if (token) {
         const session = await verifySessionToken(token);

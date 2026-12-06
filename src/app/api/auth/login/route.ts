@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { SESSION_COOKIE_NAME, signSessionToken, verifyPassword } from "@/lib/auth";
+import { formatApiError } from "@/lib/db-errors";
+import {
+  getSessionCookieOptions,
+  SESSION_COOKIE_NAME,
+  signSessionToken,
+  verifyPassword,
+} from "@/lib/auth";
 
 const loginSchema = z.object({
-  identifier: z.string().min(1, "Email atau username wajib diisi"),
+  identifier: z.string().trim().min(1, "Email atau username wajib diisi"),
   password: z.string().min(1, "Password wajib diisi"),
 });
 
@@ -20,11 +26,14 @@ export async function POST(req: NextRequest) {
     }
 
     const { identifier, password } = parsed.data;
+    const normalizedId = identifier.trim();
+
+    // Pencarian case-insensitive untuk email dan username (mencegah gagal login akibat auto-kapital di HP)
     const user = await prisma.user.findFirst({
       where: {
         OR: [
-          { email: identifier.trim().toLowerCase() },
-          { username: identifier.trim() },
+          { email: { equals: normalizedId, mode: "insensitive" } },
+          { username: { equals: normalizedId, mode: "insensitive" } },
         ],
       },
     });
@@ -44,22 +53,25 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    await prisma.$transaction([
-      prisma.user.update({
-        where: { id: user.id },
-        data: { lastLoginAt: new Date() },
-      }),
-      prisma.auditLog.create({
-        data: {
-          userId: user.id,
-          action: "LOGIN",
-          module: "AUTH",
-          entityType: "User",
-          entityId: user.id,
-          description: `Pengguna ${user.name} (${user.email}) berhasil masuk ke sistem.`,
-        },
-      }),
-    ]);
+    // Perbarui lastLoginAt & catat audit log tanpa menggagalkan login jika terjadi latensi minor
+    await prisma
+      .$transaction([
+        prisma.user.update({
+          where: { id: user.id },
+          data: { lastLoginAt: new Date() },
+        }),
+        prisma.auditLog.create({
+          data: {
+            userId: user.id,
+            action: "LOGIN",
+            module: "AUTH",
+            entityType: "User",
+            entityId: user.id,
+            description: `Pengguna ${user.name} (${user.email}) berhasil masuk ke sistem.`,
+          },
+        }),
+      ])
+      .catch(() => null);
 
     const token = await signSessionToken({
       userId: user.id,
@@ -80,18 +92,14 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    res.cookies.set(SESSION_COOKIE_NAME, token, {
-      httpOnly: true,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 7,
-    });
+    res.cookies.set(SESSION_COOKIE_NAME, token, getSessionCookieOptions(req));
 
     return res;
   } catch (err) {
+    const formatted = formatApiError(err, "Terjadi kesalahan saat proses masuk.");
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Terjadi kesalahan saat proses masuk." },
-      { status: 500 }
+      { error: formatted.error, code: formatted.code, hint: formatted.hint },
+      { status: formatted.status }
     );
   }
 }

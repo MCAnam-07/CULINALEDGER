@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { formatApiError } from "@/lib/db-errors";
 import {
   getRequestSession,
+  getSessionCookieOptions,
   hashPassword,
   SESSION_COOKIE_NAME,
   signSessionToken,
@@ -10,31 +12,49 @@ import {
 } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
-  const session = await getRequestSession(req);
-  if (!session) {
-    return NextResponse.json({ error: "Belum masuk." }, { status: 401 });
+  try {
+    const session = await getRequestSession(req);
+    if (!session) {
+      return NextResponse.json({ error: "Belum masuk." }, { status: 401 });
+    }
+
+    const [user, business, settings] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: session.userId },
+        select: {
+          id: true,
+          email: true,
+          username: true,
+          name: true,
+          phone: true,
+          role: true,
+          isActive: true,
+          lastLoginAt: true,
+        },
+      }),
+      prisma.businessProfile.findFirst(),
+      prisma.setting.findMany(),
+    ]);
+
+    if (!user || !user.isActive) {
+      const res = NextResponse.json(
+        { error: "Sesi pengguna tidak valid atau akun telah diperbarui. Silakan login kembali." },
+        { status: 401 }
+      );
+      res.cookies.set(SESSION_COOKIE_NAME, "", getSessionCookieOptions(req, 0));
+      return res;
+    }
+
+    const settingsMap = Object.fromEntries(settings.map((s) => [s.key, s.value]));
+
+    return NextResponse.json({ user, business, settings: settingsMap });
+  } catch (err) {
+    const formatted = formatApiError(err, "Gagal memuat profil pengguna.");
+    return NextResponse.json(
+      { error: formatted.error, code: formatted.code, hint: formatted.hint },
+      { status: formatted.status }
+    );
   }
-
-  const [user, business, settings] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: session.userId },
-      select: {
-        id: true,
-        email: true,
-        username: true,
-        name: true,
-        phone: true,
-        role: true,
-        lastLoginAt: true,
-      },
-    }),
-    prisma.businessProfile.findFirst(),
-    prisma.setting.findMany(),
-  ]);
-
-  const settingsMap = Object.fromEntries(settings.map((s) => [s.key, s.value]));
-
-  return NextResponse.json({ user, business, settings: settingsMap });
 }
 
 const updateProfileSchema = z.object({
@@ -65,8 +85,13 @@ export async function PUT(req: NextRequest) {
 
     const data = parsed.data;
     const user = await prisma.user.findUnique({ where: { id: session.userId } });
-    if (!user) {
-      return NextResponse.json({ error: "Pengguna tidak ditemukan." }, { status: 404 });
+    if (!user || !user.isActive) {
+      const res = NextResponse.json(
+        { error: "Sesi pengguna tidak valid. Silakan login kembali." },
+        { status: 401 }
+      );
+      res.cookies.set(SESSION_COOKIE_NAME, "", getSessionCookieOptions(req, 0));
+      return res;
     }
 
     if (data.action === "CHANGE_PASSWORD") {
@@ -104,8 +129,8 @@ export async function PUT(req: NextRequest) {
       where: { id: user.id },
       data: {
         name: data.name ?? user.name,
-        email: data.email ? data.email.toLowerCase() : user.email,
-        username: data.username ?? user.username,
+        email: data.email ? data.email.trim().toLowerCase() : user.email,
+        username: data.username ? data.username.trim().toLowerCase() : user.username,
         phone: data.phone ?? user.phone,
       },
     });
@@ -130,18 +155,14 @@ export async function PUT(req: NextRequest) {
       },
     });
 
-    res.cookies.set(SESSION_COOKIE_NAME, newToken, {
-      httpOnly: true,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 7,
-    });
+    res.cookies.set(SESSION_COOKIE_NAME, newToken, getSessionCookieOptions(req));
 
     return res;
   } catch (err) {
+    const formatted = formatApiError(err, "Gagal memperbarui profil.");
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Gagal memperbarui profil." },
-      { status: 500 }
+      { error: formatted.error, code: formatted.code, hint: formatted.hint },
+      { status: formatted.status }
     );
   }
 }

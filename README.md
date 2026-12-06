@@ -70,9 +70,18 @@ npm start
 
 ```bash
 docker compose up -d --build
-# Setelah kontainer aktif, isi data awal (cukup sekali saat pertama instalasi):
-docker compose exec app npx tsx prisma/seed.ts
+# Setelah kontainer aktif, isi data awal (atau buat akun langsung di halaman /login):
+docker compose exec app npm run db:seed
 ```
+
+### Deployment Cloud dengan Supabase + Vercel
+1. Atur Environment Variables pada hosting:
+   - `DATABASE_URL` → Supabase **Transaction Pooler** (port `6543`, `?pgbouncer=true&sslmode=require`)
+   - `DIRECT_URL` → Supabase **Session Pooler / Direct** (port `5432`, `?sslmode=require`)
+   - `JWT_SECRET` → string acak minimal 32 karakter
+   - `TZ` → `Asia/Makassar`
+2. Migrasi tabel berjalan otomatis saat build di Vercel, atau Anda dapat menjalankan `npm run db:deploy` maupun menempel isi berkas [`supabase/schema.sql`](supabase/schema.sql) ke **Supabase SQL Editor**.
+3. Buka `/login` untuk membuat akun pemilik usaha baru atau memuat data demo UMKM dalam 1 klik.
 
 ### Akun Login Demonstrasi
 - **Email / Username**: `pemilik@culinaledger.id` (atau `pemilik`)

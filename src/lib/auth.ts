@@ -7,8 +7,31 @@ export const SESSION_COOKIE_NAME = "culinaledger_session";
 
 function getJwtSecret(): Uint8Array {
   const secret =
-    process.env.JWT_SECRET || "culinaledger-umkm-secret-key-dev-environment-2026-secure";
+    process.env.JWT_SECRET?.trim() ||
+    "culinaledger-umkm-secret-key-dev-environment-2026-secure";
   return new TextEncoder().encode(secret);
+}
+
+/**
+ * Mendeteksi apakah request menggunakan HTTPS (termasuk di belakang reverse proxy Vercel/Render/Nginx)
+ * agar cookie tetap berfungsi di HTTPS produksi sekaligus HTTP lokal/LAN Docker.
+ */
+export function isSecureRequest(req: NextRequest): boolean {
+  const forwardedProto = req.headers.get("x-forwarded-proto");
+  if (forwardedProto) {
+    return forwardedProto.split(",")[0].trim().toLowerCase() === "https";
+  }
+  return req.nextUrl.protocol === "https:";
+}
+
+export function getSessionCookieOptions(req: NextRequest, maxAge = 60 * 60 * 24 * 7) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: isSecureRequest(req),
+    path: "/",
+    maxAge,
+  };
 }
 
 export interface SessionPayload {

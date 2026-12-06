@@ -29,6 +29,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-culinaledger}@db:5432/${POSTGRES_DB:-culinaledger}?schema=public
+      DIRECT_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-culinaledger}@db:5432/${POSTGRES_DB:-culinaledger}?schema=public
       JWT_SECRET: ${JWT_SECRET:-culinaledger-production-secret-ganti-dengan-kunci-aman-2026}
       NEXT_PUBLIC_APP_NAME: "CulinaLedger"
       NEXT_PUBLIC_DEFAULT_TIMEZONE: "Asia/Makassar"

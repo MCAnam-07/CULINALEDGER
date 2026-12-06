@@ -1,4 +1,4 @@
-const CACHE_NAME = "culinaledger-pwa-v1";
+const CACHE_NAME = "culinaledger-pwa-v2";
 const STATIC_ASSETS = [
   "/manifest.json",
   "/icons/icon-192.png",
@@ -29,21 +29,32 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  // Jangan cache request API transaksi keuangan agar angka selalu real-time & akurat
-  if (url.pathname.startsWith("/api/")) return;
+  if (url.origin !== self.location.origin) return;
 
-  // Cache-first untuk aset statis & ikon
+  // Jangan pernah cache request API, halaman auth/login, atau payload RSC Next.js
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/login") ||
+    url.searchParams.has("_rsc") ||
+    request.headers.get("RSC") === "1" ||
+    request.headers.get("Next-Router-Prefetch") === "1"
+  ) {
+    return;
+  }
+
+  // Cache-first khusus untuk aset statis & ikon PWA
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
-    url.pathname === "/manifest.json"
+    url.pathname === "/manifest.json" ||
+    url.pathname === "/apple-touch-icon.png"
   ) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>
           cached ||
           fetch(request).then((response) => {
-            if (response.status === 200) {
+            if (response.status === 200 && !response.redirected) {
               const clone = response.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
             }
@@ -53,17 +64,4 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
-
-  // Network-first dengan fallback cache untuk halaman navigasi
-  event.respondWith(
-    fetch(request)
-      .then((response) => {
-        if (response.status === 200 && url.origin === self.location.origin) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-        }
-        return response;
-      })
-      .catch(() => caches.match(request))
-  );
 });

@@ -13,6 +13,9 @@ export default defineConfig({
       DATABASE_URL:
         process.env.TEST_DATABASE_URL ||
         "postgresql://postgres:culinaledger@localhost:5432/culinaledger_test?schema=public",
+      DIRECT_URL:
+        process.env.TEST_DATABASE_URL ||
+        "postgresql://postgres:culinaledger@localhost:5432/culinaledger_test?schema=public",
     },
   },
   resolve: {

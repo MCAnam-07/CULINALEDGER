@@ -5,6 +5,7 @@ WORKDIR /app
 
 COPY package.json package-lock.json* ./
 COPY prisma ./prisma/
+COPY scripts ./scripts/
 RUN npm install --ignore-scripts=false
 
 # Stage 2: Build application
@@ -16,7 +17,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN npx prisma generate
+RUN node scripts/prisma-env.mjs generate
 RUN npm run build
 
 # Stage 3: Production runner
@@ -43,4 +44,4 @@ COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
 USER nextjs
 EXPOSE 3000
 
-CMD ["sh", "-c", "node ./node_modules/prisma/build/index.js migrate deploy && node server.js"]
+CMD ["sh", "-c", "DATABASE_URL=\"${DIRECT_URL:-$DATABASE_URL}\" node ./node_modules/prisma/build/index.js migrate deploy && node server.js"]
